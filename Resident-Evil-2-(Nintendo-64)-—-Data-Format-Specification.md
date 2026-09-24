@@ -1,5 +1,3 @@
-# Resident Evil 2 (Nintendo 64) — Data Format Specification
-
 This document describes how *Resident Evil 2* for the Nintendo 64 stores, encodes and decodes its
 data. It covers everything RE2 Studio can read or edit: backgrounds, foreground masks, textures,
 menu screens, inventory icons, 3D models, skeletons and animation, sound effects and music, voice
