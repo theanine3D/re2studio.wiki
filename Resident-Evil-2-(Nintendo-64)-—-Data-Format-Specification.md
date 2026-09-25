@@ -10,8 +10,8 @@ against USA Rev 1; [section 21](#21-releases-rev-0-rev-1-europe-and-japan) gives
 values, asset numbering, table addresses, the second-language inventory text and Japan's documents.
 
 It is meant to give you enough to write your own parser, converter or editor without reading RE2
-Studio's source. Where a fact was settled by reading the game's clean room reverse-engineered code, the routine is named. Where it
-was settled only from the data, or by eye, the text says so.
+Studio's source. Where a fact was settled by reading the game's clean room reverse-engineered code,
+the routine is named. Where it was settled only from the data, or by eye, the text says so.
 
 ---
 
@@ -432,8 +432,8 @@ The main differences:
 | 1756+n, 2634+n, 2759+n, 2884+n, 3007+n, 3130+n, 3255+n, 3379+n, 3504+n | per-room data, n = flat room index 0–129 | 20 |
 | 1931–1978 | small models (1–5 parts), not yet placed in any table | 23 |
 | 1979 | voice bank (MORT), 8.5 MB, stored | 16 |
-| 1980 | `SND_PROJ` sound project data | 15 |
-| 1981 | `SND_POOL` instrument pool | 15 |
+| 1980 | `SND_PROJ` sound project: groups and SFX tables | 15.4 |
+| 1981 | `SND_POOL` sound pool: macros and layers | 15.4 |
 | 1982 | `SND_SMPDIR` sample directory | 15 |
 | 1983 | sample data, 9,022,912 bytes, stored | 15 |
 | 1984–2126 | a sectioned model container whose geometry is not decoded | 23 |
@@ -991,10 +991,13 @@ Audio initialisation (`FUN_800759d8`) names the sound assets through debug strin
 | asset | name | contents |
 |---|---|---|
 | 1979 | — | **voice bank**, see [section 16](#16-voice-dialogue-mort) (despite where it sits in this list) |
-| 1980 | `SND_PROJ` | sound project data, ~102 KB decoded; internals not documented |
-| 1981 | `SND_POOL` | instrument pool, ~167 KB; a 4-section container, not documented |
+| 1980 | `SND_PROJ` | sound project, ~102 KB decoded: groups and their SFX tables (15.4) |
+| 1981 | `SND_POOL` | sound pool, ~167 KB: macros and layers (15.4) |
 | 1982 | `SND_SMPDIR` | sample directory |
 | 1983 | — | sample data, 9,022,912 bytes, stored verbatim |
+
+In Europe these are assets 2203 (voice) and 2204–2207; Japan keeps Rev 1's 1979–1983. The sample
+bank is byte-identical in all four releases, so every sample keeps its number everywhere.
 
 The mixer runs at 22,050 Hz. It identifies itself as "N64 RSP mixer V1.1" (Angel Studios), and
 sample decoding runs on the RSP, so the codec below was recovered from the data, not from MIPS code.
@@ -1062,6 +1065,93 @@ end, rewrite each record's offset, and keep the three constant fields and the te
 audio should be resampled to the slot's original rate; rates outside the retail range are untested
 on hardware.
 
+Because those two assets hold every sample, each replacement must start from the bank as it was
+last written. A tool that rebuilds from an older copy (the cart's, or a cached one) silently undoes
+the replacements made in between, and only the latest survives.
+
+### 15.4 Sound project and pool (1980, 1981)
+
+These follow the layout of Factor 5's MusyX: sound effects are grouped, and each effect points at a
+macro (a short program) or a layer (several macros at once), whose StartSample commands name
+samples in the directory above. Only the parts needed to get from an effect to its samples have
+been decoded.
+
+**Project (1980)** is a chain of groups:
+
+```
+u32 relativeEnd        // bytes to the next group; 0 or 0xFFFFFFFF ends the chain
+u16 groupId
+u16 type               // 1 = sound-effect group
+...
+```
+
+A sound-effect group holds an SFX table: `u16 count`, `u16 0`, then `count` records of 12 bytes
+whose first field is the effect id (`u16`, consecutive through the table) and whose second is the
+object (`u16`). The table's position inside the group was found by that shape, not from a header
+field.
+
+An object with **bit 15 set is a layer**; otherwise it is a macro id.
+
+**Pool (1981)** starts with section offsets: word 0 is where the macros start, word 1 where they end,
+and word 3 where the layers start.
+
+- A **macro** is `u32 size`, `u16 id`, two more bytes, then 8-byte commands. A command with opcode
+  `0x10` in byte 3 is **StartSample**, with the sample id (the number used throughout section 15) in
+  bytes 1–2.
+- A **layer** is `u32 size`, `u16 id`, and from `+12` a list of 12-byte entries, each starting with
+  a macro id; `0xFFFF` ends the list.
+
+### 15.5 Triggering sound effects
+
+Game code requests a sound with `FUN_80077adc(bank << 24 | index << 16 | ...)`. The request is served
+by `FUN_8007849c`, which looks the index up in the bank's list of effect ids for the current slot
+and starts that effect. The bank decides where the list comes from:
+
+| bank | list | used for |
+|---|---|---|
+| 0 | per stage | stage-wide sounds |
+| 1 | per player model (assets 1595–1612, groups 132–147) | sounds tied to the player's animation frames; samples roughly 844–913 |
+| 2 | per room | footsteps (15.6) and other room sounds |
+| 3 | per enemy | enemy animation sounds; animation frame bit 27 triggers one, bits 28–31 give the index |
+
+For **bank 2**, the room's effect-id list is the `u16` array at `*(0x80119754[stage])[room]`, and
+its MusyX group is `*(0x80119774[stage])[room]` (a `u16`). Asset 1756 + *n* (section 20.2) is
+also per room: in 125 of the 130 rooms it is 192 bytes, 48 four-byte records with `0xFFFFFFFF` for
+unused ones. Its fields have not been decoded.
+
+### 15.6 Footsteps
+
+A footstep is a flag on an animation frame: in the frame words pointed to by the entity at `+0x214`,
+**bit 14** (`0x4000`) requests a step and bit 13 says which foot. The player code then calls
+`FUN_80077f30(offset, 4 or 7, entity)`. Of its 22 call sites, 11 pass offset 0 (walking) and 8 pass
+1 (running); the other three were not resolved. The per-room lists also define `code + 2`, a third
+variant.
+
+`FUN_80077f30` picks the sound from the floor under the entity:
+
+1. `FUN_80074e84(x, z, level)` finds the **surface code** from the room's floor zones (asset
+   3007 + *n*, below). With no zone underfoot it returns **29**.
+2. Standing in water (entity `+0x1A8`) forces code **26**.
+3. The sound index is `code + offset`, played from **bank 2**. Because bank 2 is per room, the same
+   surface can sound different in different rooms.
+
+**Floor zones (asset 3007 + *n*):**
+
+```
+u16 count
+count x 12 bytes:
+    +0  8 bytes    rectangle, tested against (x, z) by FUN_80083e14
+    +8  u8         ?
+    +9  u8         surface code: 23, 26 or 29 in the retail game
+    +10 u16        bit 7 = zone disabled; low 7 bits = floor level it applies to
+```
+
+The zones are searched from last to first, and the first match wins. Only three codes occur, so a
+room has at most three surfaces, each with walk, run and third-variant sounds at `code + 0..2`.
+
+In the retail rooms, the default surface (29) walks on sample 431 in most rooms and runs on 430 or
+1114, with 432 as the third variant. 84 distinct samples are used as footsteps across the 130 rooms.
+
 ---
 
 ## 16. Voice dialogue (MORT)
@@ -1070,7 +1160,8 @@ Cutscene and event speech lives in **asset 1979**, a separate bank from the soun
 588 clips, about 53 minutes in all. The game streams it from the ROM rather than loading it.
 
 Europe's bank is asset 2203 and Japan's is 1979. Those two banks are byte-identical to each other,
-8,596,860 bytes holding **589** clips. The format is the same everywhere, and so is the codec. The
+8,596,860 bytes holding **589** clips: Rev 1's 588 with one more inserted at index 32, so clip *i*
+after it is Rev 1's *i* − 1. The format is the same everywhere, and so is the codec. The
 decoder entry point moves with each build: `0x800B53F4` in Rev 1, `0x800B5394` in Rev 0, `0x800B2664`
 in Europe and `0x800B2084` in Japan.
 
@@ -1405,12 +1496,12 @@ base has been confirmed for those two builds.
 | `0x80129144` | 2634 + n | room data: camera records (below) |
 | `0x80129264` | 2759 + n | records tagged `01FF` (camera-related, not decoded) |
 | `0x80129384` | 2884 + n | — |
-| `0x801294A4` | 3007 + n | — |
+| `0x801294A4` | 3007 + n | **floor zones**: surface codes for footsteps (15.6) |
 | `0x801295C4` | 3130 + n | — |
 | `0x801296E4` | 3255 + n | — |
 | `0x80129804` | 3379 + n | **init script** (doors, 20.3) |
 | `0x80129924` | 3504 + n | main script |
-| `0x80112408` | 1756 + n | — |
+| `0x80112408` | 1756 + n | room sound records, usually 48 × 4 bytes (15.5) |
 
 **Camera records** are 32 bytes each, starting at room data `+0x24`:
 
@@ -1557,13 +1648,20 @@ bank. Europe id `e` is Rev 1 id `e + delta` for these runs:
 | 3094–4168 | −460 | | 5801–5803 | −473 |
 | 4169–4186 | −354 | | 5805 | −474 |
 | 4188–4275 | −355 | | 5807–6044 | −475 |
-| 4342–5781 | −461 | | 6050–6068 | −480 |
+| 4382–5781 | −461 | | 6050–6068 | −480 |
 | 5783 | −462 | | 6092–8590 | −500 |
 | 5785–5786 | −463 | | | |
 | 5794–5795 | −469 | | | |
 
 The gaps are Europe's own: the French documents, French text and menu images, and the movies. The
-fixed ids the tools use become:
+run from 4382 cannot start any earlier: 4276–4381 are Europe's own, although 4342 happens to equal
+Rev 1's 3881, a 20-byte asset that 4236 already matches.
+
+Backgrounds 0–1226 are Rev 1's in the same order (only #2 differs in content), and 1227–1229 are
+Europe's own. The voice bank inserts one clip at index 32; clips after it are Rev 1's, one index
+higher.
+
+The fixed ids the tools use become:
 
 | asset | Rev 1 | Europe |
 |---|---|---|
@@ -1655,6 +1753,9 @@ unchanged from Rev 1 and a Japanese copy beside it, which is what the game shows
 | icon bundle / first icon | 5334 / 5336 | 5414 / 5422 |
 | scenery models | 7875–8083 | 7961–8169 |
 
+Backgrounds are Rev 1's, index for index; #2 and #1218 differ in content. The voice bank is Europe's,
+with the same clip inserted at index 32.
+
 **Overlay-1 tables.** The data block that holds the model, room and prop tables sits `0xA8D0` lower
 than in Rev 1; the rest moves by its own amount:
 
@@ -1743,6 +1844,22 @@ to carry anything keyed by asset id (labels, notes, cross-references) from one b
 id outside every run is that build's own: French text, Japanese text or pictures, and the movies.
 Some of the movies differ in content even where their numbering lines up.
 
+Things numbered by something other than the asset id map differently:
+
+| numbered by | Rev 0 | Europe | Japan |
+|---|---|---|---|
+| asset id | same as Rev 1 | runs in 21.2 | runs in 21.3 |
+| sample (section 15) | same | same | same |
+| inventory icon (section 11) | same | same | same |
+| background index (section 7) | same | 0–1226 same; 1227–1229 its own | same |
+| voice clip (section 16) | same | clip 32 its own; later clips are Rev 1's + 1 | as Europe |
+
+When deriving runs like these, require each match to be unique. Tiny assets repeat: Europe's 4342
+is a 20-byte asset equal to Rev 1's 3881, which Europe's 4236 already matches, and letting it start
+a run gives 40 unrelated assets the same Rev 1 id. Checked this way, every id translates to a
+different Rev 1 id of the same kind, and at least 98% of them to identical content. The rest are
+localised versions of the same asset.
+
 ### 21.5 Identifying a build
 
 1. **CRC1** (header `0x10`) identifies an unedited retail ROM exactly: `0xAA18B1A5` Rev 1,
@@ -1805,8 +1922,10 @@ point.
   characters with.
 - **Assets 1931–1978**: small meshes not referenced by any table decoded so far. There is a
   sequential id table at `0x80132018`.
-- **`SND_PROJ` (1980) and `SND_POOL` (1981)**: the sequence/instrument data. Music sequencing is not
-  documented.
+- **`SND_PROJ` (1980) and `SND_POOL` (1981)** beyond what section 15.4 needs: the group header
+  fields, the other macro commands, and music sequencing are not
+  documented. Neither are the fields of the per-room sound records (asset 1756 + *n*) or byte `+8`
+  of a floor zone.
 - **The animation bitstream encoder**: needed to change clip timing or length.
 - **Room data assets** other than the camera records and the door opcode; the scripting language in
   general.
@@ -1846,6 +1965,18 @@ between tools line up.
   - a `manifest.json` recording each blob's ids, kind, pad byte and SHA-256.
 
   Build re-encodes only files whose hash changed.
+- **Sounds in a project.** The bank is stored twice: as `sample-directory.bin` and `sample-data.bin`,
+  and as one WAV per sample. The editor's Import rewrites both bank files and the WAV, and records
+  the WAV's new hash so it does not count as a pending edit. A WAV edited by hand does count: Build
+  then rebuilds the bank from the cart plus every pending WAV, which is why the next Import folds
+  pending WAVs into the bank files and marks them applied.
+- **Labels.** One `labels.json`, beside the editor or in its settings folder, serves all four
+  releases. Keys are `category:id` in **Rev 1's numbering**, translated as in section 21.4, so a
+  label made on one cart shows on the same asset in the others. The categories are `background`,
+  `texture`, `model`, `sound`, `voice`, `text`, `movie`, `menu`, `icon` and `asset`. Something
+  with no Rev 1 counterpart is keyed `eu-category:id` or `jp-category:id` in its own numbering.
+  RE2 Studio 1.1 used region keys for all Europe and Japan backgrounds and voice clips; later
+  versions still read those.
 - **Patches** are BPS. IPS cannot address past 16 MB, and most of this cart lies beyond that.
 - **Default project folders** are per numbering family: `re2-project` (USA), `re2-project-eu` and
   `re2-project-jp`.
@@ -1875,7 +2006,12 @@ All addresses are Rev 1 unless marked. Japan-only routines are given at Japan's 
 | `FUN_800632d8` | mask decoder |
 | `FUN_800635b0` | room loader (props, masks) |
 | `FUN_800736b0` / `FUN_80073af4` | AOT registration / door handler |
+| `FUN_80074e84` | floor surface code under a point (floor zones, default 29) |
 | `FUN_800759d8` | audio initialisation |
+| `FUN_80077adc` | sound request (`bank << 24 \| index << 16 \| …`) |
+| `FUN_80077f30` | footstep: surface code + walk/run offset, bank 2 |
+| `FUN_8007849c` | sound request consumer: effect id from the bank's list, then start |
+| `FUN_80083e14` | point-in-rectangle test (floor zones) |
 | `FUN_800824b8` | mesh pointer relocation |
 | `FUN_800856f0` | model display-list builder (texture formats) |
 | `FUN_8008769c` / `FUN_800874d4` | texture-set loaders (pair table) |
