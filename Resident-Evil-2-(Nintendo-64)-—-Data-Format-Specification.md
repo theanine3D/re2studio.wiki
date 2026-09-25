@@ -4,8 +4,13 @@ menu screens, inventory icons, 3D models, skeletons and animation, sound effects
 dialogue, FMV, readable documents and the inventory text. It also covers the containers and codecs
 underneath them, and the lookup tables in the game code that tie them together.
 
+Four releases are covered: the two USA builds (Rev 0 and Rev 1), Europe (En,Fr) and Japan
+(*Biohazard 2*). They share one engine and one set of formats. The body of the document is written
+against USA Rev 1; [section 21](#21-releases-rev-0-rev-1-europe-and-japan) gives what differs in each of the others: header
+values, asset numbering, table addresses, the second-language inventory text and Japan's documents.
+
 It is meant to give you enough to write your own parser, converter or editor without reading RE2
-Studio's source. Where a fact was settled by reading the game's code, the routine is named. Where it
+Studio's source. Where a fact was settled by reading the game's clean room reverse-engineered code, the routine is named. Where it
 was settled only from the data, or by eye, the text says so.
 
 ---
@@ -32,7 +37,7 @@ was settled only from the data, or by eye, the text says so.
 18. [Readable documents](#18-readable-documents)
 19. [Inventory text: item names and examine messages](#19-inventory-text-item-names-and-examine-messages)
 20. [Rooms, cameras and doors](#20-rooms-cameras-and-doors)
-21. [Rev 0 and Rev 1](#21-rev-0-and-rev-1)
+21. [Releases: Rev 0, Rev 1, Europe and Japan](#21-releases-rev-0-rev-1-europe-and-japan)
 22. [Rules for writing data back](#22-rules-for-writing-data-back)
 23. [What is not yet understood](#23-what-is-not-yet-understood)
 24. [Appendix A: RE2 Studio conventions](#appendix-a-re2-studio-conventions)
@@ -50,12 +55,15 @@ was settled only from the data, or by eye, the text says so.
     Mask with `0x0FFFFFFF` to get the ROM offset back.
   - A *RAM address* (`0x80xxxxxx`) is where the game code or data sits once loaded.
 - **Addresses are Rev 1's.** Every RAM address in this document is correct for **Rev 1**, the
-  later USA release. For Rev 0, subtract `0x60` (96) from any address inside overlay 1. See
-  [section 21](#21-rev-0-and-rev-1).
+  later USA release. For Rev 0, subtract `0x60` (96) from any address inside overlay 1. Europe and
+  Japan move their tables by different amounts in different parts of overlay 1, so there is no
+  single offset: [section 21](#21-releases-rev-0-rev-1-europe-and-japan) lists each address for each build.
 - **Counts are from the retail Rev 1 cart.** Rev 0 matches them except where section 21 says
-  otherwise.
+  otherwise; Europe's and Japan's counts are given where they differ.
 - **Asset ids.** An asset id is an index into the asset directory
-  ([section 5](#5-the-asset-directory-and-container)). The game's own code uses these numbers.
+  ([section 5](#5-the-asset-directory-and-container)). The game's own code uses these numbers. The ids
+  in this document are **Rev 1's**. Rev 0 uses the same numbering. Europe and Japan renumber: section
+  21 gives each build's id runs against Rev 1, and its fixed ids.
 - **Routine names.** `FUN_800xxxxx` is a routine at that Rev 1 RAM address, named the way Ghidra
   names it.
 - **Colour.** `RGBA5551` means a 16-bit word: red in bits 15–11, green in 10–6, blue in 5–1, alpha
@@ -67,15 +75,19 @@ was settled only from the data, or by eye, the text says so.
 
 ## 2. The ROM image
 
-| property | value |
-|---|---|
-| size | 64 MiB (67,108,864 bytes) |
-| internal name | `Resident Evil II` |
-| game code | `NREE` (media `N`, id `RE`, region `E`) |
-| version byte (header `0x3F`) | `0x00` Rev 0, `0x01` Rev 1 |
-| CIC | 6102 |
-| entry point | `0x80000480` |
-| header CRC1 | Rev 0 `0x2F493DD0`, Rev 1 `0xAA18B1A5` |
+| property | USA Rev 0 | USA Rev 1 | Europe (En,Fr) | Japan |
+|---|---|---|---|---|
+| size | 64 MiB | 64 MiB | 64 MiB | 64 MiB |
+| internal name | `Resident Evil II` | `Resident Evil II` | `Resident Evil II` | `BioHazard II` |
+| game code | `NREE` | `NREE` | `NREP` | `NB5J` |
+| version byte (header `0x3F`) | `0x00` | `0x01` | `0x00` | `0x00` |
+| CIC | 6102 | 6102 | 6102 | 6102 |
+| entry point | `0x80000480` | `0x80000480` | `0x80000480` | `0x80000480` |
+| header CRC1 | `0x2F493DD0` | `0xAA18B1A5` | `0x9B500E8E` | `0x7EAE2488` |
+
+The game code is media `N`, a two-letter id (`RE`, or `B5` for *Biohazard*), and a region letter:
+`E` North America, `P` Europe (PAL), `J` Japan. [Section 21.5](#215-identifying-a-build) says how
+to tell the builds apart, edited ROMs included.
 
 ### 2.1 Byte orders
 
@@ -101,12 +113,13 @@ the asset directory, so in practice recompute it after every edit.
 |---|---|
 | `0x0000000`–`0x0000040` | cartridge header |
 | `0x0000040`–`0x0001000` | IPL3 boot code (CIC 6102) |
-| `0x0001000`–`0x0014420` | **boot segment**: resident game code and data, uncompressed. Includes the overlay table at `0x12CD0` |
+| `0x0001000`–`0x0014420` | **boot segment**: resident game code and data, uncompressed. Includes the overlay table at `0x12CD0` (Europe `0x12CB0`, Japan `0x12D40`; Japan's segment runs to `0x144B0`) |
 | `0x0014420`–`0x00B624D` | code overlays 1–38 (zlib, see [section 3](#3-boot-segment-and-the-overlay-table)) |
 | `0x00B624D`–`0x00C8624` | overlay entries 39–66, in a format not yet identified |
-| `0x00C8624`–`0x3FD0DF6` | **asset region**: the directory, then 7,607 asset blobs |
+| `0x00C8624`–`0x3FD0DF6` | **asset region**: the directory, then 7,607 asset blobs (Europe starts at `0x0C606C`, Japan at `0x0C5616`) |
 | `0x3FD0DF6`–`0x4000000` | zero fill (about 192 KB free) |
 
+The ranges are Rev 1's; the other builds are laid out the same way with different boundaries.
 Of the asset region, the pre-rendered background JPEGs happen to form one contiguous run
 (`0x2BDEFB2`–`0x3AF17FE` in retail Rev 1). **Never locate data by these ranges.** Go through the
 asset directory: any rebuilt ROM moves them.
@@ -118,7 +131,8 @@ asset directory: any rebuilt ROM moves them.
 ### 3.1 Boot segment
 
 IPL3 copies ROM `0x1000` onward to RAM `0x80000480`. So RAM `0x80000000` corresponds to ROM `0xB80`,
-and the resident segment runs to ROM `0x14420` (RAM `0x800138A0`). It contains `libultra`, stock zlib
+and the resident segment runs to ROM `0x14420` (RAM `0x800138A0`; in Japan it runs `0x90` further,
+to ROM `0x144B0`). It contains `libultra`, stock zlib
 (its error strings, such as `"incorrect data check"` and `"invalid window size"`, are in it), the
 asset loader, and the overlay table.
 
@@ -128,8 +142,10 @@ last routine loads overlay 1, inflates it, clears its bss, and jumps to the main
 
 ### 3.2 Overlay table
 
-The overlay table is at **RAM `0x80012150` / ROM `0x12CD0`**. `FUN_80001180(i)` returns
-`0x80012150 + i * 16`.
+The overlay table is at **RAM `0x80012150` / ROM `0x12CD0`** in both USA builds. `FUN_80001180(i)`
+returns `0x80012150 + i * 16`. Europe's is at ROM `0x12CB0` and Japan's at ROM `0x12D40`, so find it
+by its magic rather than assuming a position: it is 16-byte aligned between ROM `0x10000` and the
+first overlay.
 
 ```
 record 0:  char magic[16] = "OVERLAYTABLENUMC"
@@ -141,7 +157,8 @@ record i:  u32 cartAddress      // 0xB0000000 + ROM offset of the stored block
 
 - Records 1–66 are overlays.
 - **Record 67 (`0x43`) is special.** Only its `cartAddress` means anything, and it points at the
-  **asset directory** (`0xB00C8624` in Rev 1). Its other fields are `0xCDCDCDCD` filler.
+  **asset directory** (`0xB00C8624` in Rev 1, `0xB00C606C` in Europe, `0xB00C5616` in Japan). Its
+  other fields are `0xCDCDCDCD` filler.
 - A reader that walks the table must stop at the first record whose `loadAddress` is outside
   `0x80000000`–`0x80800000`. The filler record's cart word still looks valid, so checking that alone
   is not enough.
@@ -166,7 +183,9 @@ Several overlays share a RAM slot and are swapped in and out at runtime:
 | `0x8017B410` | 2, 4, 5, 8, 9, 10 |
 
 **Overlay 1 holds nearly every table this document refers to**: the model, room, mask and prop
-tables, and the inventory text. It stays resident.
+tables, and the inventory text. It stays resident. Europe's is 1,138,304 bytes at the same load
+address. Japan's is 1,133,504 bytes and loads at `0x80018B10`, `0x90` higher (the table addresses in
+section 21.3 are absolute, so this needs no further adjustment).
 
 Entries 39–66 are exactly as large, decompressed, as their counterparts in the first bank, but they
 are not deflate: every fourth byte is `0x00`. Their codec is not known
@@ -330,7 +349,8 @@ No encoder for this codec exists yet ([section 23](#23-what-is-not-yet-understoo
 ### 5.1 Finding it
 
 ```
-assetBase = overlayTable[0x43].cartAddress & 0x0FFFFFFF    // ROM 0xC8624 in Rev 1, 0xC8534 in Rev 0
+assetBase = overlayTable[0x43].cartAddress & 0x0FFFFFFF
+    // ROM 0xC8624 in Rev 1, 0xC8534 in Rev 0, 0xC606C in Europe, 0xC5616 in Japan
 ```
 
 The loader's own setup code (`FUN_80004954`) does exactly this.
@@ -339,7 +359,7 @@ The loader's own setup code (`FUN_80004954`) does exactly this.
 
 ```
 at assetBase:
-    u32  fileCount                 // 8,091
+    u32  fileCount                 // 8,091 (Europe 8,591, Japan 8,177)
     u32  reserved
     char buildStamp[0x20]          // "Tue Sep 28 02:31:44 1999\n" (Rev 1), NUL/LF padded
 at assetBase + 0x28:
@@ -398,7 +418,13 @@ to load into RAM (1979, voice; 1983, sample data) and streams from them directly
 
 ## 6. Asset map
 
-Membership is best decided by content, as RE2 Studio does. These are the retail ranges.
+Membership is best decided by content, as RE2 Studio does. These are the retail **Rev 1** ranges;
+Rev 0 is the same. For Europe and Japan, translate them with the id runs in sections 21.2 and 21.3.
+The main differences:
+
+- Europe puts 224 French documents in front (ids 1–224), and its FMV are 2586–2857.
+- Japan's documents are 168 picture pages at 2127–2294 (section 21.3), and its FMV are 2306–2577.
+- Japan's two inventory font sheets are menu assets 5410 and 5411.
 
 | asset ids | contents | section |
 |---|---|---|
@@ -432,7 +458,8 @@ kind-2 codec, which is why a count by id range comes up one short.
 
 The pre-rendered room backgrounds are **plain baseline JFIF JPEGs**, stored with kind 1 (verbatim).
 
-- **1,227 images.** Most are 320×224; five are 320×240. All are YCbCr 4:2:0.
+- **1,227 images** (Japan the same, Europe 1,230). Most are 320×224; five are 320×240. All are YCbCr
+  4:2:0.
 - The game decodes them on the CPU with **IJG libjpeg v5** (its string table is in overlay 1). It
   supports **baseline sequential only**: a progressive, arithmetic-coded or 12-bit replacement will
   not display.
@@ -571,20 +598,30 @@ This was confirmed on real hardware / an emulator, not just inferred.
 ## 10. Menu screens
 
 The inventory, status, map and file-viewer screens, the title logo and the menu fonts use a
-container with **no magic number**. There are 141 of them.
+container with **no magic number**. It comes in two kinds:
 
 ```
-u32 kind            // always 1
+u32 kind            // 1 = 8-bit indices, 0 = 4-bit indices
 u32 width
 u32 height
-u32 colours         // always 256
-u32 paletteCount    // 1, or 4 on the status screens
-u8  indices[width * height]
+u32 colours         // 256 for kind 1; 16 for kind 0 (one Japanese screen has 32)
+u32 paletteCount    // 1, or 4 on the status screens; up to 38 on kind-0 sheets
+u8  indices[...]    // kind 1: width*height bytes; kind 0: width*height/2, high nibble first
 u16 palette[paletteCount][colours]      // RGBA5551, AFTER the pixels
 ```
 
-Recognise one by an exact size match: `20 + width*height + paletteCount*colours*2 == length`, with
-`kind == 1` and `colours == 256`.
+Recognise one by an exact size match: `20 + pixelBytes + paletteCount*colours*2 == length`, with
+`kind` 0 or 1 and a plausible width and height (8–1,024).
+
+| | kind 1 (8-bit) | kind 0 (4-bit) |
+|---|---|---|
+| USA Rev 1 | 141 | 56 |
+| Europe | 149 | 81 |
+| Japan | 141 | 66 |
+
+RE2 Studio's Menus tab edits kind 1. The kind-0 sheets are mostly fonts and small UI strips. They
+include Japan's inventory font sheets, assets 5410 (kana and symbols) and 5411 (kanji), whose layout
+section 21.3 describes.
 
 - **A 4-palette screen does not use one palette for the whole image.** Different regions are drawn
   through different palettes over the one index map. For example, the character portraits read
@@ -636,6 +673,13 @@ The small item pictures on the inventory screen.
   byte-identical round trip should keep the existing index wherever the colour is unchanged.
 - Draw them opaque. The palette's alpha bit belongs to the screen, and applying it here punches
   holes the game does not show.
+- **Other builds.** The icons are identical everywhere, only renumbered:
+
+  | | USA | Europe | Japan |
+  |---|---|---|---|
+  | icons | 5336–5441 | 5811–5916 | 5422–5527 |
+  | extra-icon bundle | 5334 | 5809 | 5414 |
+  | palette screen | 5329 | 5802 | 5408 |
 
 ---
 
@@ -768,6 +812,11 @@ record is 8 bytes:
 ```
 
 The character loader is `FUN_80031c14`.
+
+Tables 0–2 are read to 128 records, running on into the table after them as the game reads them.
+**Table 3 ends at 46 records** (`0x170` bytes): after it comes a table of consecutive asset ids,
+whose halfwords would otherwise read as characters with nonsense meshes. This holds in every build:
+Rev 1's table 3 would otherwise gain phantom entries 119–121, and Japan's 66–67.
 
 ### 13.2 Character asset table (`0x80126C80`)
 
@@ -1020,6 +1069,11 @@ on hardware.
 Cutscene and event speech lives in **asset 1979**, a separate bank from the sound effects. It holds
 588 clips, about 53 minutes in all. The game streams it from the ROM rather than loading it.
 
+Europe's bank is asset 2203 and Japan's is 1979. Those two banks are byte-identical to each other,
+8,596,860 bytes holding **589** clips. The format is the same everywhere, and so is the codec. The
+decoder entry point moves with each build: `0x800B53F4` in Rev 1, `0x800B5394` in Rev 0, `0x800B2664`
+in Europe and `0x800B2084` in Japan.
+
 ### 16.1 Bank
 
 ```
@@ -1167,7 +1221,9 @@ trivially as a selector bit of 1 and a 4-bit run.
 ## 17. FMV
 
 The 271 pre-rendered movies are **standard MPEG-1 video elementary streams**, stored verbatim (kind 1)
-in asset ids 2362–2478 and 2480–2633. Asset 2479 is an empty slot. Recognise one by its opening
+in asset ids 2362–2478 and 2480–2633. Asset 2479 is an empty slot. Europe has the same 271 in the
+same profile at 2586–2857, and Japan at 2306–2577. Europe's are 30 fps too: they were not
+re-encoded for PAL. Recognise one by its opening
 sequence-header start code `00 00 01 B3`.
 
 | field | retail value |
@@ -1212,12 +1268,29 @@ lines.
 
 The inventory's item names and descriptions are **not** here; see the next section.
 
+**Europe** keeps the English documents and adds French ones in front of them (ids 1–224). The French
+documents use **Latin-1** for their accents (`0xE9` é, `0xE0` à, `0xE2` â, `0xE7` ç, `0xC0` À …), so
+a reader for Europe must allow bytes `0xC0`–`0xFF` as letters. There are 409 documents in all.
+
+**Japan's** documents are **not text at all**. Every page is a pre-rendered picture of its text,
+run-length coded; section 21.3 gives the format. There are 168 pages, ids 2127–2294.
+
 ---
 
 ## 19. Inventory text: item names and examine messages
 
 These live in **overlay 1**, not in any asset, and are written in the game's own **character
 encoding**.
+
+Every build carries **two** sets of tables, and the name lookup picks between them by language:
+
+- **USA:** English, plus an unused Japanese pair (below).
+- **Europe:** English and French.
+- **Japan:** English and Japanese; the Japanese pair is what the game shows.
+
+Europe's English text is byte-identical to USA's, and so is Japan's. The second language's
+addresses, and its glyph page (French accents; Japanese kana and kanji), are in sections 21.2
+and 21.3.
 
 ### 19.1 Character encoding
 
@@ -1322,7 +1395,10 @@ consecutive runs of backgrounds.
 
 ### 20.2 Per-room data assets
 
-Nine tables in overlay 1 each give one asset per flat room *n*; retail ids are contiguous:
+Nine tables in overlay 1 each give one asset per flat room *n*; retail ids are contiguous. The ids
+below are Rev 1's. In Europe and Japan they shift with the id runs of section 21: the init scripts,
+for instance, start at 3839 in Europe and 3560 in Japan. Of these nine tables, only the init-script
+base has been confirmed for those two builds.
 
 | table | asset | known contents |
 |---|---|---|
@@ -1365,12 +1441,34 @@ The opcode is 32 bytes long:
 ```
 
 `FUN_8009ad3c` performs the transition by copying these fields into the player and the room globals.
+Those globals are resident RAM variables. Rev 0's are `0x60` below Rev 1's, Europe's `0x3500` below
+and Japan's `0x3A80` below; that is what a GameShark code for another build must allow for.
 Retail has 279 doors in 123 rooms. **Rooms have no entrance list**: every entry point into a room is
 the destination of some door elsewhere.
 
 ---
 
-## 21. Rev 0 and Rev 1
+## 21. Releases: Rev 0, Rev 1, Europe and Japan
+
+Four releases exist. All four run the same engine, and every format in sections 4–20 holds in all of
+them. What differs is where things are: the overlay table, the asset base, the asset numbering and
+the overlay-1 tables. Europe and Japan also carry a second language for the inventory text, and
+Japan's documents are pictures rather than text.
+
+| | USA Rev 0 | USA Rev 1 | Europe (En,Fr) | Japan |
+|---|---|---|---|---|
+| game code | `NREE` | `NREE` | `NREP` | `NB5J` |
+| asset directory stamp | Sep 16 1999 | Sep 28 1999 | Nov 18 1999 | Nov 19 1999 |
+| overlay table (ROM) | `0x12CD0` | `0x12CD0` | `0x12CB0` | `0x12D40` |
+| asset base (ROM) | `0x0C8534` | `0x0C8624` | `0x0C606C` | `0x0C5616` |
+| directory slots / present | 8,091 / 7,978 | 8,091 / 7,978 | 8,591 / 8,583 | 8,177 / 8,169 |
+| asset numbering | as Rev 1 | reference | renumbered (21.2) | renumbered (21.3) |
+| overlay-1 tables | Rev 1 − `0x60` | reference | moved (21.2) | moved (21.3) |
+| resident RAM variables | Rev 1 − `0x60` | reference | Rev 1 − `0x3500` | Rev 1 − `0x3A80` |
+| second inventory language | (unused Japanese) | (unused Japanese) | French | Japanese |
+| documents | ASCII | ASCII | ASCII + Latin-1 French | 4-level pictures |
+
+### 21.1 Rev 0 and Rev 1
 
 Two USA builds exist, twelve days apart. The No-Intro names are "Resident Evil 2 (USA)" and
 "Resident Evil 2 (USA) (Rev 1)".
@@ -1424,10 +1522,239 @@ format in this document. Of the 7,978 assets, **7,976 are byte-identical**.
    ids 5321 onward by +24, relative to their asset base.
 
 **Identifying a build:** use CRC1 first. An edited ROM has a recomputed CRC, so fall back to the
-header version byte, which edits do not touch, after checking that the game code starts with `NRE`.
+header version byte, which edits do not touch, after checking that the game code is `NREE` (Europe's
+`NREP` also starts with `NRE`).
 
 A project or patch made against one build should not be applied to the other. The assets match, but
 the code and the directory position do not.
+
+Rev 0's MORT block decoder is also `0x60` lower: `0x800B5394`, against Rev 1's `0x800B53F4`.
+
+### 21.2 Europe (En,Fr)
+
+"Resident Evil 2 (Europe) (En,Fr)" is the same engine with the same formats throughout. It carries
+English and French side by side. Nothing in sections 4–20 changes except the addresses and asset ids
+below.
+
+| | Europe |
+|---|---|
+| game code | `NREP` |
+| CRC1 / CRC2 | `0x9B500E8E` / `0xE90550B3` |
+| overlay table (ROM) | `0x12CB0` (RAM `0x80012130`), 32 bytes earlier than the USA builds |
+| asset base (ROM) | `0x0C606C` |
+| asset directory | 8,591 slots, 8,583 present; stamp `Thu Nov 18 15:29:05 1999` |
+| overlay 1 | loads at `0x80018A80`, 1,138,304 bytes (ends `0x8012E900`) |
+| backgrounds | 1,230 |
+
+**Asset ids.** Europe prepends 224 French documents (ids 1–224, with the English ones following), so
+almost every id is higher than in Rev 1. The content is shared: 7,689 of Europe's assets are
+byte-identical to a Rev 1 asset, including every model, texture, icon, door script and the sample
+bank. Europe id `e` is Rev 1 id `e + delta` for these runs:
+
+| Europe ids | delta | | Europe ids | delta |
+|---|---|---|---|---|
+| 225–2646 | −224 | | 5799 | −472 |
+| 3094–4168 | −460 | | 5801–5803 | −473 |
+| 4169–4186 | −354 | | 5805 | −474 |
+| 4188–4275 | −355 | | 5807–6044 | −475 |
+| 4342–5781 | −461 | | 6050–6068 | −480 |
+| 5783 | −462 | | 6092–8590 | −500 |
+| 5785–5786 | −463 | | | |
+| 5794–5795 | −469 | | | |
+
+The gaps are Europe's own: the French documents, French text and menu images, and the movies. The
+fixed ids the tools use become:
+
+| asset | Rev 1 | Europe |
+|---|---|---|
+| voice bank | 1979 | 2203 |
+| sound project / pool / sample directory / sample data | 1980–1983 | 2204–2207 |
+| first room init script | 3379 | 3839 |
+| inventory screen (icon palette) | 5329 | 5802 |
+| icon bundle / first icon | 5334 / 5336 | 5809 / 5811 |
+| scenery models | 7875–8083 | 8375–8583 |
+
+**Overlay-1 tables.** These do not move by one amount. Each was found by following the code that
+references it (the `lui`/`addiu` pair) from its Rev 1 position to Europe's:
+
+| table | Rev 1 | Europe |
+|---|---|---|
+| MORT block decoder | `0x800B53F4` | `0x800B2664` |
+| item names (English): text / table / end | `0x800FACB0` / `0x800FB3F8` / `0x800FB530` | `0x800F5A34` / `0x800F617C` / `0x800F62B4` |
+| examine messages (English): text / table / end | `0x800FC900` / `0x800FDFA0` / `0x800FE088` | `0x800F1AC0` / `0x800F3160` / `0x800F3248` |
+| mask root | `0x801122E4` | `0x80108BE4` |
+| room data end / room root | `0x8011C188` / `0x8011C3B0` | `0x80112658` / `0x80112880` |
+| character asset table | `0x80126C80` | `0x8011D150` |
+| item table | `0x801273B0` | `0x8011D880` |
+| pair table | `0x801275C0` | `0x8011DA90` |
+| entity tables | `0x801287B0`, `…8A10`, `…8C70`, `…8ED0` | `0x8011EC80`, `…EEE0`, `0x8011F140`, `…F3A0` |
+| scenery props: root / global list | `0x8012BA84` / `0x8012BA8C` | `0x80122074` / `0x8012207C` |
+
+The resident RAM variables (stage, room, camera, player position) are `0x3500` lower than Rev 1's.
+
+**French inventory text.** Europe keeps a second pair of name and message tables in the slot the USA
+builds give their Japanese pair. The name lookup picks between the two by language:
+
+| | text | table | table end |
+|---|---|---|---|
+| French item names | `0x800F5038` | `0x800F58FC` | `0x800F5A34` |
+| French examine messages | `0x800F38BC` | `0x800F4F50` | `0x800F5038` |
+
+The French text uses a glyph page of its own. The full stop is `0x79` rather than `0x01`, and it adds:
+
+| code | character | | code | character |
+|---|---|---|---|---|
+| `0x16` | `:` | | `0x6F` | `ù` |
+| `0x19` | `"` | | `0x72` | `Ç` |
+| `0x5F` | `à` | | `0x73` | `ç` |
+| `0x63` | `è` | | `0x78` | `«` (opening quote) |
+| `0x65` | `é` | | `0x7F` | `&` |
+| `0x67` | `ê` | | `0x87` | `ë` |
+| `0x6D` | `ô` | | `0x88` | `°` |
+
+These are read off the retail text. `0x7D`, which appears once (in "Explosif `<7D>` déto."), is
+unidentified.
+
+**Documents.** The French documents are Latin-1 (for example `0xE9` = `é`, `0xE0` = `à`, `0xE2` =
+`â`, `0xC0` = `À`), not ASCII.
+
+### 21.3 Japan (Biohazard 2)
+
+"Biohazard 2 (Japan)" is the same engine and formats again. It carries the English inventory text
+unchanged from Rev 1 and a Japanese copy beside it, which is what the game shows.
+
+| | Japan |
+|---|---|
+| game code | `NB5J` |
+| CRC1 / CRC2 | `0x7EAE2488` / `0x9D40A35A` |
+| internal name | `BioHazard II` |
+| overlay table (ROM) | `0x12D40` (RAM `0x800121C0`) |
+| boot segment | runs to `0x144B0` (overlay 1 starts `0x90` later than in the USA builds) |
+| overlay 1 | loads at `0x80018B10`, 1,133,504 bytes (ends `0x8012D6D0`) |
+| asset base (ROM) | `0x0C5616` |
+| asset directory | 8,177 slots, 8,169 present; stamp `Fri Nov 19 19:24:29 1999` |
+
+**Asset ids** match Rev 1 up to 2126. From there Japan inserts its own documents and menus. Japan id
+`j` is Rev 1 id `j + delta` for these runs:
+
+| Japan ids | delta |
+|---|---|
+| 1–2126 | 0 |
+| 2295–2577 | +56 |
+| 2815–3889 | −181 |
+| 3997–5394 | −76 |
+| 5404–5408 | −79 |
+| 5412–5415 | −80 |
+| 5422–8176 | −86 |
+
+| asset | Rev 1 | Japan |
+|---|---|---|
+| voice bank, sound assets | 1979–1983 | 1979–1983 |
+| first room init script | 3379 | 3560 |
+| inventory screen (icon palette) | 5329 | 5408 |
+| icon bundle / first icon | 5334 / 5336 | 5414 / 5422 |
+| scenery models | 7875–8083 | 7961–8169 |
+
+**Overlay-1 tables.** The data block that holds the model, room and prop tables sits `0xA8D0` lower
+than in Rev 1; the rest moves by its own amount:
+
+| table | Japan |
+|---|---|
+| MORT block decoder | `0x800B2084` |
+| item names (English): text / table / end | `0x800F4C74` / `0x800F53BC` / `0x800F54F4` |
+| examine messages (English): text / table / end | `0x800F1550` / `0x800F2BF0` / `0x800F2CD8` |
+| mask root | `0x80107E24` |
+| room data end / room root | `0x801118B8` / `0x80111AE0` |
+| character asset / item / pair tables | `0x8011C3B0` / `0x8011CAE0` / `0x8011CCF0` |
+| entity tables | `0x8011DEE0`, `…E140`, `…E3A0`, `…E600` |
+| scenery props: root / global list | `0x801211B4` / `0x801211BC` |
+
+The resident RAM variables are `0x3A80` lower than Rev 1's.
+
+**Japanese inventory text** is the second pair of tables, in the same slot as Europe's French:
+
+| | text | table | table end |
+|---|---|---|---|
+| Japanese item names | `0x800F457C` | `0x800F4B3C` | `0x800F4C74` |
+| Japanese examine messages | `0x800F31AC` | `0x800F4494` | `0x800F457C` |
+
+**Japanese glyphs.** The renderer (`0x8004AB60`) draws each glyph as a 14×14 cell from a 4-bit
+256×256 font sheet, 18 cells to a row: cell `n` is at `(n mod 18) × 14, (n / 18) × 14` plus a
+per-page offset. The sheets are menu images of kind 0 (4 bits per pixel, 16 colours), which the
+USA builds do not use:
+
+| codes | sheet | cell |
+|---|---|---|
+| `00`–`ED` (one byte) | kana sheet, asset 5410 | `code`, starting 28 pixels down |
+| `EE xx` | kana sheet | `234 + xx` |
+| `EF xx` | kanji sheet, asset 5411 | `xx` |
+| `F0 xx` | kanji sheet | `252 + xx` |
+
+The one-byte codes keep the English layout for punctuation, digits and Latin letters (`0x0C` is
+`0`, `0x1D` is `A`, `0x3D` is `a`). Then come the hiragana from `0x57` and the katakana from `0xA7`,
+each in the usual order. `0x3B` is the long-vowel mark `ー`, `0x16` is `:`, `0x17` is `、` and
+`0x19` is `"`. The sheet has no hiragana へ or べ: the text uses the katakana ヘ and ベ, and their
+cells hold 敗 and 空 instead. `EE 04`–`EE 0D` are the small kana ァィゥェォャュョッ and ヴ.
+`EE 12` is `&`. From `EE 14` come a few more kanji and symbols (矢炎△○×□■上右下左使用出弾来事開何銃力社爆小強発製刻大電先).
+The kanji sheet holds about 300 kanji, among them the button glyphs and the ligatures `S.`, `T.`,
+`A.` and `R.`. RE2 Studio's `ItemText` carries both sheets transcribed cell by cell; every Japanese
+item name decodes without an escape.
+
+**Japanese documents** (ids 2127–2294, 168 pages) are not text at all: each page is a pre-rendered
+picture of its text in four grey levels, run-length coded. The file viewer loads a page to
+`0x80171D70` and decodes it with `0x80090F4C` into a 4-bit texture.
+
+```
+u16 width                  // 0x100 on every page
+u16 height                 // 0x90 (144) or 0xB0 (176)
+bitstream                  // the animation codec's reader (section 4.4), starting at byte 4
+```
+
+The body alternates a run length and a 2-bit level:
+
+| bits (read one at a time) | run |
+|---|---|
+| `0` | 1 |
+| `1 0` | 2 |
+| `1 1 0` + 3 bits | 3–10 |
+| `1 1 1 0` + 8 bits | 11–266 |
+| `1 1 1 1 0` + 15 bits | 267 and up |
+| `1 1 1 1 1` | end of page |
+
+Each run is followed by `level = Read(2)`, and that many pixels of that level follow in raster order.
+The game packs them as 4-bit texels, eight to a word, the first pixel in the top nibble. Level 0 is the
+page's background and 3 the brightest ink.
+
+To reproduce the retail bytes, an encoder must do three things:
+
+1. Make every run as long as possible, except that runs are split at 32,267 (the base 267 plus
+   32,000). The 15-bit field could hold 32,767.
+2. End with sixteen `1` bits, but stop at the end of the current 32-bit unit if that comes first,
+   unless the unit has no more than five bits of room.
+3. Pad with zeros to a whole 32-bit unit.
+
+RE2 Studio's encoder does this, and all 168 pages re-encode byte for byte.
+
+### 21.4 Mapping ids between builds
+
+Most assets are byte-identical across all four builds, only renumbered. The runs in sections 21.2
+and 21.3 were measured by matching every asset's decoded content against Rev 1. Tools can use them
+to carry anything keyed by asset id (labels, notes, cross-references) from one build to another. An
+id outside every run is that build's own: French text, Japanese text or pictures, and the movies.
+Some of the movies differ in content even where their numbering lines up.
+
+### 21.5 Identifying a build
+
+1. **CRC1** (header `0x10`) identifies an unedited retail ROM exactly: `0xAA18B1A5` Rev 1,
+   `0x2F493DD0` Rev 0, `0x9B500E8E` Europe, `0x7EAE2488` Japan.
+2. An **edited** ROM has a recomputed CRC. Fall back to the **game code** (`0x3B`, four bytes):
+   `NREP` is Europe and `NB5J` is Japan. For `NREE`, the **version byte** (`0x3F`) separates Rev 1
+   (`0x01`) from Rev 0 (`0x00`). Compare the whole game code: Europe's `NREP` also starts with `NRE`.
+
+**Projects and patches do not cross numbering families.** Rev 0 and Rev 1 share a numbering, but a
+project or patch from one still should not be built onto the other, because their code differs.
+Europe and Japan each have their own numbering. A project extracted from one of them, laid over
+another build, would write every file onto the wrong asset.
 
 ---
 
@@ -1462,7 +1789,9 @@ point.
    - pose-bank layout;
    - a voice clip's block count (dialogue is timed to its scene, so pad shorter lines with silence
      and do not let one run long).
-10. **Do not re-encode what you did not change.** No encoder reproduces Capcom's compressed bytes
+10. **Build onto the release you extracted from** (section 21.5). Asset ids and table addresses
+    are per build.
+11. **Do not re-encode what you did not change.** No encoder reproduces Capcom's compressed bytes
     exactly, so a blanket re-encode can never give a byte-identical ROM, and that property is the
     easiest check that a pipeline is sound.
 
@@ -1481,6 +1810,11 @@ point.
 - **The animation bitstream encoder**: needed to change clip timing or length.
 - **Room data assets** other than the camera records and the door opcode; the scripting language in
   general.
+- **Europe's glyph `0x7D`** in the French item names, and a few cells of Japan's kanji sheet that no
+  retail text uses, whose transcription is unverified.
+- **How Japan's document pages group into files.** The page table at `0x801252B0` lists ids in
+  zero-separated runs, and a pointer table at `0x801253A8` indexes into it. How the file menu picks an
+  entry, and so which title each group belongs to, is not yet traced.
 - **The mesh material colours** and the entity-table fields `+0`/`+2`.
 - **The root translation** in poses: stored and round-tripped, but its runtime use has not been
   traced.
@@ -1504,15 +1838,23 @@ between tools line up.
     `menus/menuNNNN.bin`, `icons/iconNNNN.bin`, `text/textNNNN.txt`, `sounds/*.bin`, `other/…`;
   - WAVs of every sample under `sounds/samples/`;
   - the inventory text as `text/item-names.txt` (one name per line) and `text/item-text.txt`
-    (records introduced by `#N`; the game has no `#` glyph);
+    (records introduced by `#N`; the game has no `#` glyph). Europe and Japan add their second
+    language beside them as `item-names-fr.txt`/`item-text-fr.txt` and
+    `item-names-ja.txt`/`item-text-ja.txt`;
+  - Japan's document pages as `text/pageNNNN.bin`, in their coded form. The editor exports and
+    imports them as PNGs, with the four levels as black, dark grey, light grey and white;
   - a `manifest.json` recording each blob's ids, kind, pad byte and SHA-256.
 
   Build re-encodes only files whose hash changed.
 - **Patches** are BPS. IPS cannot address past 16 MB, and most of this cart lies beyond that.
+- **Default project folders** are per numbering family: `re2-project` (USA), `re2-project-eu` and
+  `re2-project-jp`.
+- **Inventory text escapes.** A code with no known glyph is written `<XX>`. In Japanese, a two-byte
+  glyph with no known character reads as `<EE>`, `<EF>` or `<F0>` followed by its second byte.
 
 ## Appendix B: game routines referenced
 
-All addresses are Rev 1.
+All addresses are Rev 1 unless marked. Japan-only routines are given at Japan's addresses.
 
 | address | role |
 |---|---|
@@ -1541,4 +1883,7 @@ All addresses are Rev 1.
 | `FUN_80089d54` / `FUN_80089dc8` | clip frame lookup / pose applier |
 | `FUN_8009ad3c` | door transition |
 | `FUN_800b3704` | voice clip player |
-| `FUN_800b53f4` | MORT block decoder |
+| `FUN_800b53f4` | MORT block decoder (Rev 0 `0x800B5394`, Europe `0x800B2664`, Japan `0x800B2084`) |
+| Japan `0x8004AB60` | inventory glyph renderer: 14×14 cells, 18 per row, `0xEE`/`0xEF`/`0xF0` pages |
+| Japan `0x80090DC0`… | file viewer: loads a document page to `0x80171D70` |
+| Japan `0x80090F4C` | document page decoder (run-length, 2-bit levels → 4-bit texels) |
