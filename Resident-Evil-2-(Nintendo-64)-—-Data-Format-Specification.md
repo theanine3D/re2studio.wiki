@@ -1044,8 +1044,27 @@ for each 4-bit nibble n (sign-extend: n > 7 -> n - 16):
     output y; prev2 = prev1; prev1 = y
 ```
 
-Two runs give 64 samples per frame. The last frame is padded: decode everything, then trim to
-`declaredLength` (the slack is always 72–135 samples).
+Two runs give 64 samples per frame. Decode everything, then trim to `declaredLength`.
+
+**Every sample stores a tail past its declared end:** exactly `ceil((declaredLength + 72) / 64)`
+frames, so 72–135 samples of slack. In retail the tail is simply more of the recording. **The game
+depends on it.** A bank whose replaced samples stopped at the next frame boundary (slack as low
+as 6) still played every sound effect, but **every line of voice dialogue went silent**. Padding
+those samples to this rule, and changing nothing else, brought the voices back. An all-zero frame
+decodes to exact silence, so an existing sample can be padded without re-encoding it.
+
+The failure is easy to misdiagnose, because nothing in the data looks broken: the voice bank
+(asset 1979) is untouched, every sample decodes, and the directory is well formed. These were tested
+and are **not** the cause:
+
+- moving the voice bank: retail with the bank shifted by 8 or 16 bytes plays its voices;
+- recompressing the sample directory (1982): the streams decode correctly within the 16 KB window;
+- relocating or compacting the asset region.
+
+To check a bank, compare every sample's stored frames with its declared length:
+`(storedSize − 256) / 40 × 64 − declaredLength` must lie in 72–135. Retail passes for all 1,192
+samples. Stored sizes stay `256 + 40k` and offsets stay 8-byte aligned whatever the padding, so
+those checks alone do not catch a missing tail.
 
 Two traps:
 
@@ -1064,6 +1083,8 @@ Any sample may change length if you rebuild both 1982 and 1983 together: relay t
 end, rewrite each record's offset, and keep the three constant fields and the terminator. Imported
 audio should be resampled to the slot's original rate; rates outside the retail range are untested
 on hardware.
+
+Encode each replacement with the tail described in section 15.2.
 
 Because those two assets hold every sample, each replacement must start from the bank as it was
 last written. A tool that rebuilds from an older copy (the cart's, or a cached one) silently undoes
@@ -1911,6 +1932,9 @@ point.
 11. **Do not re-encode what you did not change.** No encoder reproduces Capcom's compressed bytes
     exactly, so a blanket re-encode can never give a byte-identical ROM, and that property is the
     easiest check that a pipeline is sound.
+12. **Give every sound sample its tail** of 72–135 samples past the declared end (section 15.2).
+    Without it, voice dialogue goes silent everywhere while sound effects still play, and nothing
+    in the data looks wrong.
 
 ---
 
@@ -1934,6 +1958,9 @@ point.
 - **How Japan's document pages group into files.** The page table at `0x801252B0` lists ids in
   zero-separated runs, and a pointer table at `0x801253A8` indexes into it. How the file menu picks an
   entry, and so which title each group belongs to, is not yet traced.
+- **Why voice dialogue needs the sample tail** (section 15.2). The voice streamer
+  (`FUN_800b4a04`) reads MORT data from the voice bank, not from the sample bank, so the dependency
+  must run through the shared mixer. That path has not been traced.
 - **The mesh material colours** and the entity-table fields `+0`/`+2`.
 - **The root translation** in poses: stored and round-tripped, but its runtime use has not been
   traced.
@@ -1969,7 +1996,9 @@ between tools line up.
   and as one WAV per sample. The editor's Import rewrites both bank files and the WAV, and records
   the WAV's new hash so it does not count as a pending edit. A WAV edited by hand does count: Build
   then rebuilds the bank from the cart plus every pending WAV, which is why the next Import folds
-  pending WAVs into the bank files and marks them applied.
+  pending WAVs into the bank files and marks them applied. Every rebuild pads each sample to the
+  tail of section 15.2. Build also pads edited bank files as it lays them out, which repairs
+  projects written before the padding existed. The project files themselves are left untouched.
 - **Labels.** One `labels.json`, beside the editor or in its settings folder, serves all four
   releases. Keys are `category:id` in **Rev 1's numbering**, translated as in section 21.4, so a
   label made on one cart shows on the same asset in the others. The categories are `background`,
@@ -2018,7 +2047,9 @@ All addresses are Rev 1 unless marked. Japan-only routines are given at Japan's 
 | `FUN_80088f1c` | joint array initialiser (skeleton) |
 | `FUN_80089d54` / `FUN_80089dc8` | clip frame lookup / pose applier |
 | `FUN_8009ad3c` | door transition |
-| `FUN_800b3704` | voice clip player |
+| `FUN_800b3704` | voice clip player: ROM address = clip entry `& 0xFFFFFF` + bank base (`0x8015AF78`) |
+| `FUN_800b3f54` | voice bank setup: bank ROM address from the directory, clip table to `0x8015AF7C` |
+| `FUN_800b4a04` | voice streaming: 0x400-byte reads into a per-channel ring, then the MORT decoder |
 | `FUN_800b53f4` | MORT block decoder (Rev 0 `0x800B5394`, Europe `0x800B2664`, Japan `0x800B2084`) |
 | Japan `0x8004AB60` | inventory glyph renderer: 14×14 cells, 18 per row, `0xEE`/`0xEF`/`0xF0` pages |
 | Japan `0x80090DC0`… | file viewer: loads a document page to `0x80171D70` |
